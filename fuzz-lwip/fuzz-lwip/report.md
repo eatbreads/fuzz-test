@@ -11,3 +11,8 @@
 目前驱动与语料已完成并能正常跑通。覆盖率报告已生成，接下来准备补充截图与运行日志片段，方便复现与评分。
 
 后续准备在语料里加入 IPv6、ICMP、UDP/TCP 的典型包，必要时拆成多包输入，模拟链路层连续帧；另外会尝试启用更多协议或应用层模块，提高覆盖并观察是否引入新的异常路径。
+
+近期新增了一批面向不同协议路径的语料，用同一个 ethernet_input 驱动入口触发更多协议栈处理函数。新增文件包括 IPv4/IPv6 的 UDP、TCP、ICMP、IGMP、ICMPv6 等最小报文样本，位置在 fuzz/corpus/seed_ipv4_udp.bin、fuzz/corpus/seed_ipv4_tcp.bin、fuzz/corpus/seed_ipv4_icmp.bin、fuzz/corpus/seed_ipv4_igmp.bin、fuzz/corpus/seed_ipv6_icmp6.bin、fuzz/corpus/seed_ipv6_udp.bin、fuzz/corpus/seed_ipv6_tcp.bin。这样做的目的很直接，就是让 ethernet_input 在解析后可以进入 ip4_input、ip6_input、udp_input、tcp_input、icmp_input、igmp_input、icmp6_input 等路径，尽量覆盖清单里提到的目标函数。
+
+覆盖率已重新生成，HTML 报告位于 reports/cov_html/index.html，之后会补上关键页面截图和运行日志片段。
+
