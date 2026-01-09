@@ -1,0 +1,21 @@
+@startuml
+title lwIP ethernet_input fuzzing activity
+
+start
+:init_lwip_once();
+if (size == 0) then (yes)
+  stop
+endif
+:cap to 2048 bytes;
+:pbuf_alloc(PBUF_RAW);
+if (pbuf == NULL) then (yes)
+  stop
+endif
+:copy fuzz bytes into pbuf chain;
+:ethernet_input(p, netif);
+if (err != ERR_OK) then (yes)
+  :pbuf_free(p);
+endif
+:sys_check_timeouts();
+stop
+@enduml

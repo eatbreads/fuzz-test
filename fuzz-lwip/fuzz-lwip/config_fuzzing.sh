@@ -6,7 +6,7 @@ PROJECT_ROOT="$(cd "$(dirname "$0")" && pwd)"
 LWIP_DIR="${PROJECT_ROOT}/third_party_lwip"
 BUILD_DIR="${PROJECT_ROOT}/build/lwip_libs"
 # TODO: replace with your fuzzing driver name
-DRIVER_NAME="myfuzzer"
+DRIVER_NAME="lwip_ethernet_fuzzer"
 DRIVER_FILE="${PROJECT_ROOT}/fuzz/${DRIVER_NAME}.cpp"
 DRIVER_EXECUTABLE="${PROJECT_ROOT}/fuzz/${DRIVER_NAME}"
 # TODO: replace with your corpus folder

@@ -1,0 +1,27 @@
+@startuml
+title lwIP ethernet_input fuzzing sequence
+
+actor Fuzzer
+participant "LLVMFuzzerTestOneInput" as Driver
+participant "lwIP init" as Init
+participant "pbuf_alloc" as Pbuf
+participant "ethernet_input" as EthIn
+participant "ip4_input" as Ip4
+participant "etharp_input" as Arp
+participant "sys_check_timeouts" as Timeouts
+
+Fuzzer -> Driver: input bytes
+Driver -> Init: init_lwip_once()
+Driver -> Pbuf: allocate PBUF_RAW
+Driver -> EthIn: ethernet_input(p, netif)
+
+alt EtherType == IPv4
+  EthIn -> Ip4: ip4_input(p)
+else EtherType == ARP
+  EthIn -> Arp: etharp_input(p)
+else Other/Unknown
+  EthIn -> EthIn: drop or hook
+end
+
+Driver -> Timeouts: sys_check_timeouts()
+@enduml
