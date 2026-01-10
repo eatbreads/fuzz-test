@@ -14,4 +14,9 @@
     "NO_SYS=1"
   ],
   "C_Cpp.default.intelliSenseMode": "linux-clang-x64"
+  ,
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/fuzz-lwip/fuzz-lwip/build-cov/lwip_libs/compile_commands.json",
+  "clangd.arguments": [
+    "--compile-commands-dir=${workspaceFolder}/fuzz-lwip/fuzz-lwip/build-cov/lwip_libs"
+  ]
 }

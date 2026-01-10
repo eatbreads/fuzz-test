@@ -34,6 +34,7 @@ echo "[1/3] Configure & build lwIP libs"
 cmake -S "${PROJECT_ROOT}/cmake/lwip_libs" -B "${BUILD_DIR}" \
   -DCMAKE_C_COMPILER=clang \
   -DCMAKE_CXX_COMPILER=clang++ \
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
   -DCMAKE_C_FLAGS="-g -O1 -fprofile-instr-generate -fcoverage-mapping ${LWIP_DISTRIBUTED_NET_OFF} -Wno-empty-translation-unit -include ${PROJECT_ROOT}/fuzz/lwipopts.h -I${PROJECT_ROOT}/fuzz" \
   -DCMAKE_CXX_FLAGS="-g -O1 -fprofile-instr-generate -fcoverage-mapping ${LWIP_DISTRIBUTED_NET_OFF} -Wno-empty-translation-unit -include ${PROJECT_ROOT}/fuzz/lwipopts.h -I${PROJECT_ROOT}/fuzz"
 
@@ -52,7 +53,7 @@ clang++ -g -O1 ${DRIVER_FUZZ_FLAGS} -fprofile-instr-generate -fcoverage-mapping 
 # 3. generate coverage report
 echo "[3/3] Generate coverage report"
 mkdir -p ./reports
-LLVM_PROFILE_FILE="./reports/cov.profraw" ./${DRIVER_EXECUTABLE} $CORPUS_DIR  -max_total_time=300
+LLVM_PROFILE_FILE="./reports/cov.profraw" ./${DRIVER_EXECUTABLE} $CORPUS_DIR  -max_total_time=30
 # LLVM_PROFILE_FILE="./reports/cov.profraw" ./${DRIVER_EXECUTABLE} $CORPUS_DIR -runs=0
 llvm-profdata merge -sparse reports/cov.profraw -o reports/cov.profdata
 # if you want merge multiple profraw files, use this command:
