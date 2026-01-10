@@ -50,8 +50,10 @@ clang++ -g -O1 ${DRIVER_FUZZ_FLAGS} -fprofile-instr-generate -fcoverage-mapping 
   -o "${DRIVER_EXECUTABLE}"
 
 # 3. generate coverage report
+echo "[3/3] Generate coverage report"
 mkdir -p ./reports
-LLVM_PROFILE_FILE="./reports/cov.profraw" ./${DRIVER_EXECUTABLE} $CORPUS_DIR -runs=0
+LLVM_PROFILE_FILE="./reports/cov.profraw" ./${DRIVER_EXECUTABLE} $CORPUS_DIR  -max_total_time=300
+# LLVM_PROFILE_FILE="./reports/cov.profraw" ./${DRIVER_EXECUTABLE} $CORPUS_DIR -runs=0
 llvm-profdata merge -sparse reports/cov.profraw -o reports/cov.profdata
 # if you want merge multiple profraw files, use this command:
 # llvm-profdata merge -sparse reports/*.profraw -o reports/cov.profdata

@@ -16,3 +16,18 @@
 
 覆盖率已重新生成，HTML 报告位于 reports/cov_html/index.html，之后会补上关键页面截图和运行日志片段。
 
+最近补充了 driver 的输入路径，让同一份 fuzzer 可以用不同模式直接触发 ARP、IPv4、IPv6 的入口函数。具体做法是用输入首字节作为模式选择：0 走 ethernet_input，1 走 etharp_input，2 走 ip4_input，3 走 ip6_input，并在这些分支里构造最小可解析的报文头部。这样可以更稳定地进入 udp_input、tcp_input、icmp_input、igmp_input、icmp6_input 等后续处理路径，覆盖更完整的协议栈逻辑。
+
+为了覆盖 ip4_addr.c 里的辅助函数，又加了一条更轻量的执行路径：当输入首字节的高位被置位时，会额外调用 ip4addr_ntoa_r、ip4addr_aton 和 ip4_addr_netmask_valid。思路是把原始输入的一部分转换成可控的字符串（并确保 NUL 结尾），这样 ip4addr_aton 可以吃到不同格式的地址文本；同时用字节拼出一个 32 位 netmask，交给 ip4_addr_netmask_valid 做合法性判断。ip4addr_ntoa_r 则使用固定的 IPv4 地址生成字符串，主要用于覆盖输出路径与缓冲区长度分支。这一块不依赖网络栈状态，执行成本低，适合作为“顺手带上”的覆盖补充。
+
+对应的覆盖率再次生成，运行时长按脚本设置的 -max_total_time=30 执行。覆盖率报告输出到 reports/cov_html/index.html，里面可以看到 ip4_addr.c 的相关函数已进入统计范围，之后我会从报告里截取关键页面放进最终文档。
+
+针对 icmp.c 的两个目标函数，又补了一条更确定的触发路径。icmp_input 需要 ip4_input 设定当前包上下文，并依赖 ICMP Echo Request 才会走到 icmp_send_response，所以这次在 driver 里增加了一个“固定 ICMP 回显请求”的构造分支。它会生成一个最小 IPv4 头和 8 字节 ICMP Echo 请求头，类型固定为 8、code 为 0，源/目的地址从输入里摘取部分字节填充。这样做的好处是尽量减少随机负载导致的提前丢包，稳定进入 icmp_input 的核心逻辑，同时让 icmp_send_response 的分配与发送路径也能被覆盖。由于 lwipopts 中关闭了 IP/ICMP 校验，这条路径不需要计算校验和，也能保持稳定触发。
+
+在 tcp_in.c 的覆盖上，我增加了一条更明确的 TCP 入口路径。思路是构造一个最小的 IPv4+TCP SYN 包，让 ip4_input 负责建立上下文，然后由 tcp_input 接管解析。SYN 报文更容易触发状态机初始化分支，比完全随机的 TCP 负载更稳定。具体实现是添加一个分支，生成 20 字节 IPv4 头和 20 字节 TCP 头，设置 data offset=5、flags=SYN，端口和序号从输入中取部分字节，剩余字段用固定值填充。这样既能进入 tcp_input 的关键解析逻辑，也能减少因为字段不完整而被早期丢弃的情况。
+
+但 tcp.c 的覆盖依然偏低，主要原因是缺乏可用的监听上下文和更完整的 TCP 报文组合。为此我在 driver 初始化时创建一个固定端口的监听 pcb，并设置 accept/recv 回调，确保 SYN 能触发新的连接处理。与此同时新增一个 TCP 报文分支，构造最小 IPv4+TCP 段并强制携带 SYN 标志，同时允许输入控制源端口、序号、窗口和少量 payload。这样可以让 tcp_input 走到更多与连接建立、状态转换、接收路径相关的逻辑，同时也会触达 tcp.c 中对 PCB 管理、监听状态和接收处理的代码。这个分支不会依赖外部网络环境，成本不高，但能显著提升 tcp_in.c 与 tcp.c 的可达路径数。
+
+为了把 tcp.c 里连接关闭和窗口更新相关的函数跑起来，我又补了一个“控制操作”分支。这个分支会在已经建立连接（accept 之后）时，对最近一次的 pcb 依次触发 tcp_update_rcv_ann_wnd、tcp_close、tcp_shutdown 或 tcp_abandon 等路径。这样能覆盖 tcp_close_shutdown、tcp_close_shutdown_fin 以及相关的状态流转逻辑，同时也能触发 tcp_update_rcv_ann_wnd 的窗口更新分支。额外还加入了对监听 pcb 的关闭操作，确保 tcp_listen_closed 相关逻辑也能被执行。为避免监听被关闭后无法继续接收连接，driver 会在需要时重新创建监听 pcb。
+
+最后针对 icmp6_input，我补了一个固定的 ICMPv6 Echo Request 构造分支。它会生成最小 IPv6 头（payload length=8、next header=58）和 8 字节 ICMPv6 Echo 请求，并把地址字段从输入数据里抽取填充。这样就能稳定进入 icmp6_input 的主路径，不再依赖随机的 IPv6 负载格式。覆盖率也已重新生成，报告输出在 reports/cov_html/index.html。

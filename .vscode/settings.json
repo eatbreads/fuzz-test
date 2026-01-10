@@ -1,0 +1,17 @@
+{
+  "C_Cpp.default.compilerPath": "/usr/bin/clang",
+  "C_Cpp.default.cStandard": "c11",
+  "C_Cpp.default.cppStandard": "c++17",
+  "C_Cpp.default.includePath": [
+    "${workspaceFolder}/fuzz-lwip/fuzz-lwip/fuzz",
+    "${workspaceFolder}/fuzz-lwip/fuzz-lwip/third_party_lwip/src/include",
+    "${workspaceFolder}/fuzz-lwip/fuzz-lwip/third_party_lwip/contrib",
+    "${workspaceFolder}/fuzz-lwip/fuzz-lwip/third_party_lwip/contrib/ports/unix/port/include",
+    "${workspaceFolder}/fuzz-lwip/fuzz-lwip/third_party_lwip/test/fuzz"
+  ],
+  "C_Cpp.default.defines": [
+    "LWIP_IPV6=1",
+    "NO_SYS=1"
+  ],
+  "C_Cpp.default.intelliSenseMode": "linux-clang-x64"
+}
