@@ -46,8 +46,8 @@ clang++ -g -O1 ${DRIVER_FUZZ_FLAGS} ${LWIP_DISTRIBUTED_NET_OFF} \
   "${BUILD_DIR}/liblwipcontribportunix.a" \
   -o "${DRIVER_EXECUTABLE}"
 
-# # 3. running fuzzing driver 
-# # TODO: modify the parameters as needed
-# mkdir -p ${CORPUS_DIR}
-# mkdir -p fuzz/crashes
-# ${DRIVER_EXECUTABLE} ${CORPUS_DIR} -artifact_prefix=fuzz/crashes/ -max_total_time=60
+# 3. running fuzzing driver 
+# TODO: modify the parameters as needed
+mkdir -p ${CORPUS_DIR}
+mkdir -p fuzz/crashes
+${DRIVER_EXECUTABLE} ${CORPUS_DIR} -artifact_prefix=fuzz/crashes/ -max_total_time=14400

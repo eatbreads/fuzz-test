@@ -7,9 +7,16 @@
 #include "lwip/ip4.h"
 #include "lwip/ip4_addr.h"
 #include "lwip/ip6.h"
+#include "lwip/ip6_addr.h"
+#include "lwip/icmp6.h"
+#include "lwip/ip_addr.h"
+#include "lwip/dhcp.h"
+#include "lwip/dns.h"
+#include "lwip/ip6_frag.h"
 #include "lwip/priv/tcp_priv.h"
 #include "lwip/prot/ip.h"
 #include "lwip/prot/ip4.h"
+#include "lwip/prot/ip6.h"
 #include "lwip/netif.h"
 #include "lwip/pbuf.h"
 #include "lwip/tcp.h"
@@ -259,38 +266,33 @@ static void call_ip4_icmp_echo(const uint8_t *data, size_t size)
 
 static void call_ip6_icmp_echo(const uint8_t *data, size_t size)
 {
-  uint8_t packet[40 + 8];
-  const size_t total_len = sizeof(packet);
-  packet[0] = 0x60;
-  packet[1] = 0x00;
-  packet[2] = 0x00;
-  packet[3] = 0x00;
-  packet[4] = 0x00;
-  packet[5] = 0x08;
-  packet[6] = IP6_NEXTH_ICMP6;
-  packet[7] = 0x40;
+  uint8_t icmp_payload[8];
+  icmp_payload[0] = 128; /* ICMPv6 Echo Request */
+  icmp_payload[1] = 0;
+  icmp_payload[2] = 0;
+  icmp_payload[3] = 0;
+  icmp_payload[4] = (size > 0) ? data[0] : 0;
+  icmp_payload[5] = (size > 1) ? data[1] : 1;
+  icmp_payload[6] = (size > 2) ? data[2] : 0;
+  icmp_payload[7] = (size > 3) ? data[3] : 1;
+
+  ip6_addr_t src;
+  ip6_addr_t dst;
+  memset(&src, 0, sizeof(src));
+  memset(&dst, 0, sizeof(dst));
   for (int i = 0; i < 16; ++i) {
-    packet[8 + i] = (size > (size_t)i) ? data[i] : 0x20;
-    packet[24 + i] = (size > (size_t)(i + 16)) ? data[i + 16] : 0x20;
+    ((uint8_t *)&src.addr)[i] = (size > (size_t)(i + 4)) ? data[i + 4] : 0x20;
+    ((uint8_t *)&dst.addr)[i] = (size > (size_t)(i + 20)) ? data[i + 20] : 0x30;
   }
+  ip6_addr_set(ip6_current_src_addr(), &src);
+  ip6_addr_set(ip6_current_dest_addr(), &dst);
 
-  packet[40] = 128; /* ICMPv6 Echo Request */
-  packet[41] = 0;
-  packet[42] = 0;
-  packet[43] = 0;
-  packet[44] = (size > 32) ? data[32] : 0;
-  packet[45] = (size > 33) ? data[33] : 1;
-  packet[46] = (size > 34) ? data[34] : 0;
-  packet[47] = (size > 35) ? data[35] : 1;
-
-  struct pbuf *p = pbuf_from_bytes(packet, sizeof(packet));
+  struct pbuf *p = pbuf_from_bytes(icmp_payload, sizeof(icmp_payload));
   if (p == nullptr) {
     return;
   }
-  err_t err = ip6_input(p, &net_test);
-  if (err != ERR_OK) {
-    pbuf_free(p);
-  }
+  icmp6_input(p, &net_test);
+  return;
 }
 
 static void call_ip4_tcp_syn(const uint8_t *data, size_t size)
@@ -415,6 +417,153 @@ static void call_tcp_controls(const uint8_t *data, size_t size)
     (void)tcp_close(tcp_listen_pcb);
     tcp_listen_pcb = nullptr;
   }
+}
+
+static void call_tcp_send_data(const uint8_t *data, size_t size)
+{
+  if (tcp_last_pcb == nullptr) {
+    return;
+  }
+  size_t write_len = size;
+  if (write_len > 256) {
+    write_len = 256;
+  }
+  if (write_len == 0) {
+    return;
+  }
+  if (tcp_write(tcp_last_pcb, data, (u16_t)write_len, TCP_WRITE_FLAG_COPY) == ERR_OK) {
+    (void)tcp_output(tcp_last_pcb);
+  }
+}
+
+static void call_tcp_connect_output(const uint8_t *data, size_t size)
+{
+  struct tcp_pcb *pcb = tcp_new();
+  if (pcb == nullptr) {
+    return;
+  }
+  ip_addr_t remote;
+  u8_t last = (size > 0) ? data[0] : 37;
+  IP_ADDR4(&remote, 172, 30, 115, last);
+
+  if (tcp_connect(pcb, &remote, 80, nullptr) == ERR_OK) {
+    size_t write_len = size > 1 ? (size - 1) : 0;
+    if (write_len > 128) {
+      write_len = 128;
+    }
+    if (write_len > 0) {
+      (void)tcp_write(pcb, data + 1, (u16_t)write_len, TCP_WRITE_FLAG_COPY);
+      (void)tcp_output(pcb);
+    }
+  }
+  tcp_abandon(pcb, 1);
+}
+
+static void call_dhcp_cycle(const uint8_t *data, size_t size)
+{
+  (void)dhcp_start(&net_test);
+  if (size > 0 && (data[0] & 0x01)) {
+    dhcp_inform(&net_test);
+  }
+  dhcp_network_changed_link_up(&net_test);
+  dhcp_release_and_stop(&net_test);
+}
+
+static void dns_found_cb(const char *name, const ip_addr_t *ipaddr, void *callback_arg)
+{
+  LWIP_UNUSED_ARG(name);
+  LWIP_UNUSED_ARG(ipaddr);
+  LWIP_UNUSED_ARG(callback_arg);
+}
+
+static void call_dns_cycle(const uint8_t *data, size_t size)
+{
+  ip_addr_t server;
+  IP_ADDR4(&server, 8, 8, 8, 8);
+  dns_setserver(0, &server);
+  (void)dns_getserver(0);
+
+  char name[64];
+  size_t copy_len = size < (sizeof(name) - 1) ? size : (sizeof(name) - 1);
+  if (copy_len == 0) {
+    name[0] = 'a';
+    name[1] = '\0';
+  } else {
+    memcpy(name, data, copy_len);
+    name[copy_len] = '\0';
+  }
+
+  ip_addr_t addr;
+  ip_addr_set_zero(&addr);
+  u8_t atype = LWIP_DNS_ADDRTYPE_DEFAULT;
+  if (size > 0) {
+    switch (data[0] & 0x03) {
+      case 0: atype = LWIP_DNS_ADDRTYPE_IPV4; break;
+      case 1: atype = LWIP_DNS_ADDRTYPE_IPV6; break;
+      case 2: atype = LWIP_DNS_ADDRTYPE_IPV4_IPV6; break;
+      default: atype = LWIP_DNS_ADDRTYPE_IPV6_IPV4; break;
+    }
+  }
+
+  (void)dns_gethostbyname(name, &addr, dns_found_cb, nullptr);
+  (void)dns_gethostbyname_addrtype(name, &addr, dns_found_cb, nullptr, atype);
+  dns_tmr();
+}
+
+static void call_ip6_fragment_reass(const uint8_t *data, size_t size)
+{
+  const size_t frag_payload_len = 8;
+  const size_t total_len = IP6_HLEN + IP6_FRAG_HLEN + frag_payload_len;
+
+  struct pbuf *p = pbuf_alloc(PBUF_RAW, (u16_t)total_len, PBUF_RAM);
+  if (p == nullptr) {
+    return;
+  }
+  struct ip6_hdr *ip6h = (struct ip6_hdr *)p->payload;
+  IP6H_VTCFL_SET(ip6h, 6, 0, 0);
+  IP6H_PLEN_SET(ip6h, (u16_t)(IP6_FRAG_HLEN + frag_payload_len));
+  IP6H_NEXTH_SET(ip6h, IP6_NEXTH_FRAGMENT);
+  IP6H_HOPLIM_SET(ip6h, 64);
+  for (int i = 0; i < 4; ++i) {
+    u32_t src_part = 0x20010db8;
+    u32_t dst_part = 0x20010db9;
+    if (size >= (size_t)(i * 4 + 4)) {
+      src_part = ((u32_t)data[i * 4] << 24) |
+                 ((u32_t)data[i * 4 + 1] << 16) |
+                 ((u32_t)data[i * 4 + 2] << 8) |
+                 (u32_t)data[i * 4 + 3];
+    }
+    if (size >= (size_t)(i * 4 + 20)) {
+      dst_part = ((u32_t)data[i * 4 + 16] << 24) |
+                 ((u32_t)data[i * 4 + 17] << 16) |
+                 ((u32_t)data[i * 4 + 18] << 8) |
+                 (u32_t)data[i * 4 + 19];
+    }
+    ip6h->src.addr[i] = lwip_htonl(src_part);
+    ip6h->dest.addr[i] = lwip_htonl(dst_part);
+  }
+
+  struct ip6_frag_hdr *frag = (struct ip6_frag_hdr *)((uint8_t *)p->payload + IP6_HLEN);
+  frag->_nexth = IP6_NEXTH_UDP;
+  frag->reserved = 0;
+  frag->_fragment_offset = lwip_htons(0);
+  frag->_identification = lwip_htonl(0x11223344u);
+
+  for (size_t i = 0; i < frag_payload_len; ++i) {
+    ((uint8_t *)p->payload)[IP6_HLEN + IP6_FRAG_HLEN + i] =
+        (size > (size_t)(20 + i)) ? data[20 + i] : 0;
+  }
+
+  IP_ADDR6(&ip_data.current_iphdr_src, 0x20010db8, 0, 0, 1);
+  IP_ADDR6(&ip_data.current_iphdr_dest, 0x20010db8, 0, 0, 2);
+  ip_data.current_ip6_header = ip6h;
+  ip_data.current_ip_header_tot_len = (u16_t)(IP6_HLEN + IP6_FRAG_HLEN);
+
+  if (pbuf_header(p, (s16_t)-IP6_HLEN) != 0) {
+    pbuf_free(p);
+    return;
+  }
+  (void)ip6_reass(p);
 }
 
 static void call_ip4_tcp_segment(const uint8_t *data, size_t size)
@@ -656,6 +805,21 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
   }
   if ((data[0] & 0x04) != 0) {
     call_ip6_icmp_echo(payload, payload_len);
+  }
+  if ((data[0] & 0x02) != 0) {
+    call_tcp_send_data(payload, payload_len);
+  }
+  if ((data[0] & 0x01) != 0) {
+    call_tcp_connect_output(payload, payload_len);
+  }
+  if (size > 3 && (data[1] & 0x40) != 0) {
+    call_dhcp_cycle(payload + 2, size - 3);
+  }
+  if (size > 3 && (data[1] & 0x20) != 0) {
+    call_dns_cycle(payload + 2, size - 3);
+  }
+  if (size > 3 && (data[1] & 0x10) != 0) {
+    call_ip6_fragment_reass(payload + 2, size - 3);
   }
 
   sys_check_timeouts();

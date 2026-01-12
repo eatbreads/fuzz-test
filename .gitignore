@@ -6,6 +6,8 @@ build-cov/
 **/*.profraw
 **/*.profdata
 **/fuzz/crashes/
+**/fuzz/corpus/**
+!**/fuzz/corpus/seed*.bin
 **/fuzz/*_cov
 **/CMakeFiles/
 **/CMakeCache.txt

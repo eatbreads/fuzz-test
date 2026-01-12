@@ -31,3 +31,15 @@
 为了把 tcp.c 里连接关闭和窗口更新相关的函数跑起来，我又补了一个“控制操作”分支。这个分支会在已经建立连接（accept 之后）时，对最近一次的 pcb 依次触发 tcp_update_rcv_ann_wnd、tcp_close、tcp_shutdown 或 tcp_abandon 等路径。这样能覆盖 tcp_close_shutdown、tcp_close_shutdown_fin 以及相关的状态流转逻辑，同时也能触发 tcp_update_rcv_ann_wnd 的窗口更新分支。额外还加入了对监听 pcb 的关闭操作，确保 tcp_listen_closed 相关逻辑也能被执行。为避免监听被关闭后无法继续接收连接，driver 会在需要时重新创建监听 pcb。
 
 最后针对 icmp6_input，我补了一个固定的 ICMPv6 Echo Request 构造分支。它会生成最小 IPv6 头（payload length=8、next header=58）和 8 字节 ICMPv6 Echo 请求，并把地址字段从输入数据里抽取填充。这样就能稳定进入 icmp6_input 的主路径，不再依赖随机的 IPv6 负载格式。覆盖率也已重新生成，报告输出在 reports/cov_html/index.html。
+
+根据最新需求，icmp6_input 现在改为直接调用而不是通过 ip6_input 间接触发。实现方式是在 driver 里构造最小的 8 字节 ICMPv6 Echo Request，然后直接调用 icmp6_input，同时手动填充 ip6_current_src_addr 和 ip6_current_dest_addr，确保函数内部对地址的访问不落空。这样可以把测试路径更集中地对准 icmp6_input 本身，避免 ip6_input 的前置校验把包提前丢掉。覆盖率已重新生成，仍然输出在 reports/cov_html/index.html。
+
+tcp_out.c 之前完全没覆盖到，我补了一个“主动发送”分支，使用已有的连接 pcb 调用 tcp_write 和 tcp_output，把 payload 写入发送队列并触发输出。这样可以进入 tcp_out.c 的发送路径，比如分段、窗口更新、发送队列处理等逻辑。这个分支只在 tcp_last_pcb 已建立后执行，避免无效调用，同时写入长度做了上限控制，防止一次写入过大导致失败。覆盖率已重新生成，报告仍在 reports/cov_html/index.html。
+
+但实际跑完后 tcp_out.c 仍然没有命中，于是又补了一个更直接的触发方式：创建一个新的 pcb，调用 tcp_connect 让栈主动发送 SYN，然后根据输入写入一段小 payload 并再次调用 tcp_output。这样会走到 tcp_out.c 里与 SYN/发送队列/输出相关的路径，避免依赖已经建立的连接状态。为了防止 pcb 泄漏，执行后用 tcp_abandon 立即释放。覆盖率报告已重新生成，路径仍为 reports/cov_html/index.html。
+
+针对 dhcp.c 覆盖率偏低的问题，我新增了一个 DHCP 触发分支：先调用 dhcp_start 让客户端进入初始化/发现流程，然后根据输入位选择性执行 dhcp_inform，接着调用 dhcp_network_changed_link_up 来模拟链路变化导致的重新协商，最后用 dhcp_release_and_stop 收尾释放资源。这样可以进入 dhcp_create_msg、option 组装、状态切换、PCB 复用等路径。由于 netif 已经是 up 且 MTU 足够，流程不依赖外部网络环境，但能稳定覆盖 dhcp.c 中多数核心逻辑。覆盖率已重新生成，报告仍在 reports/cov_html/index.html。
+
+dns.c 的覆盖也补了一条专门的触发路径：在 driver 中设置 DNS 服务器地址，构造一个可控的 hostname（从输入中截取并保证 NUL 结尾），然后分别调用 dns_gethostbyname 与 dns_gethostbyname_addrtype，并执行一次 dns_tmr。这个组合能覆盖初始化、查询参数校验、地址类型分支以及超时逻辑等路径，而且不需要真正联网。覆盖率已重新生成，报告仍在 reports/cov_html/index.html。
+
+ip6_frag.c 的覆盖通过新增一个“最小分片重组”分支来提升。driver 会构造一个包含 IPv6 头与 Fragment Header 的最小片段，把 ip6_current_header 和 src/dest 地址手动设置好，再调用 ip6_reass 触发重组逻辑。这样可以覆盖重组队列管理、片段头解析和基础合法性检查，不需要完整的多片段流量也能进入关键路径。覆盖率已重新生成，报告仍在 reports/cov_html/index.html。
